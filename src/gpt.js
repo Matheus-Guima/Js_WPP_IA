@@ -1,36 +1,53 @@
-import { config } from "./config";
-import fs from "fs"
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { config } from "./config.js";
 
-export async function askGPT(message){
+const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
+const promptPath = path.resolve(currentDirectory, "../prompt.txt");
+
+async function readPrompt() {
+    return fs.readFile(promptPath, "utf8");
+}
+
+export async function askGPT(message) {
     //conectar com ia do gpt
     //Usar chat gpt via api é pago
-    const prompt = await fs.promises.readFile("./prompt.txt");
-    const messages = [
-        {
-            role: 'system',
-            content: prompt.toString()
-        },
-        {
-            user: 'user',
-            message: message
-        }
-    ];
-    const urlGPT = 'urlgpt aqui'
-    const gptConfig = {
-        method: 'POST', 
+    const prompt = await readPrompt();
+    const response = await fetch(config.openai.apiUrl, {
+        method: "POST",
         headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + config.openai.key
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${config.openai.apiKey}`
         },
         body: JSON.stringify({
-            model: 'gpt-4o-mini',
-            messages,
-            temperature: 0.7
+            model: config.openai.model,
+            messages: [
+                {
+                    role: "system",
+                    content: prompt
+                },
+                {
+                    role: "user",
+                    content: message
+                }
+            ],
+            temperature: config.openai.temperature,
+            max_tokens: config.openai.maxTokens
         })
+    });
+
+    if (!response.ok) {
+        const errorBody = await response.text();
+        throw new Error(`Falha ao chamar a OpenAI (${response.status}): ${errorBody}`);
     }
 
-    const response = await fetch(urlGPT, gptConfig);
     const data = await response.json();
-    const content = data.choices[0].message.content
-    return content
-};
+    const content = data.choices?.[0]?.message?.content?.trim();
+
+    if (!content) {
+        throw new Error("A OpenAI nao retornou uma resposta valida.");
+    }
+
+    return content;
+}
